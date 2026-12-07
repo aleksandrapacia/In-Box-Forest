@@ -1,6 +1,33 @@
+import json
+from pathlib import Path
+
 import folium
 import streamlit as st
+from branca.element import MacroElement
+from folium.template import Template
 from streamlit_folium import st_folium
+
+_FRAME_BOX_JS = Path(__file__).with_name("frame_box.js").read_text()
+
+
+class FrameBox(MacroElement):
+    """Attach frame_box.js so the map zooms to the whole rectangle."""
+
+    _template = Template(
+        "{% macro script(this, kwargs) %}{{ this.code | safe }}{% endmacro %}"
+    )
+
+    def __init__(self, bounds):
+        super().__init__()
+        self._name = "FrameBox"
+        self.bounds = bounds
+        self.code = ""
+
+    def render(self, **kwargs):
+        self.code = _FRAME_BOX_JS.replace("__MAP__", self._parent.get_name()).replace(
+            "__BOUNDS__", json.dumps(self.bounds)
+        )
+        return super().render(**kwargs)
 
 # Sentinel-2 tile 34UCA: west, south, east, north in degrees
 WEST, SOUTH, EAST, NORTH = 18.1786675, 49.5317312, 19.752783, 50.5453332
@@ -37,14 +64,12 @@ folium.Rectangle(
     weight=2,
     fill=False,
 ).add_to(scene)
-# Tightest zoom that still keeps the whole box on screen. A few pixels of
-# padding keep the border from sitting on the map edge.
 lat_span = abs(north - south)
 lon_span = abs(east - west)
 if lat_span < 1e-8 and lon_span < 1e-8:
     scene.zoom_start = 16
 else:
-    scene.fit_bounds(box, padding=(24, 24))
+    scene.add_child(FrameBox(box))
 folium.LayerControl(collapsed=False).add_to(scene)
 
 st_folium(
@@ -53,8 +78,4 @@ st_folium(
     use_container_width=True,
     returned_objects=[],
     key=f"{south}-{north}-{east}-{west}",
-)
-st.caption(
-    "Satellite imagery from Esri. OpenStreetMap is in the layer control. "
-    "The box is Sentinel-2 tile 34UCA."
 )
